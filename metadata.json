@@ -1,0 +1,6 @@
+{
+  "name": "E-SPOT Gamer",
+  "description": "Play. Compete. Win. Premium esports tournament platform for Bangladesh featuring Free Fire, PUBG Mobile, eFootball, and COD Mobile tournaments, team management, room credentials, wallet, and admin controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

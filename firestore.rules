@@ -1,0 +1,957 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Strict Server-Side Role Verification (Custom Claims + Trusted /admins Collection + Bootstrapped Verified Super Admin)
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        ('role' in request.auth.token && request.auth.token.role == 'SUPER_ADMIN') ||
+        ('email' in request.auth.token &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email == 'emonislam79799@gmail.com' &&
+         request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'SUPER_ADMIN')
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isSuperAdmin() ||
+        ('role' in request.auth.token &&
+         (request.auth.token.role == 'ADMIN' || request.auth.token.role == 'SUPER_ADMIN')) ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['ADMIN', 'SUPER_ADMIN'])
+      );
+    }
+
+    // 1. Admins Registry (Only Super Admin can authorize new administrators; players can NEVER write here)
+    function isValidAdminAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.role in ['ADMIN', 'SUPER_ADMIN'] &&
+             data.authorizedBy is string && data.authorizedBy.size() >= 1 && data.authorizedBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSuperAdmin() &&
+                       isValidId(adminId) &&
+                       incoming().userId == adminId &&
+                       incoming().authorizedBy == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'role', 'authorizedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'role', 'authorizedBy', 'createdAt', 'updatedAt']) &&
+                       isValidAdminAccount(incoming());
+
+      allow update: if isSuperAdmin() &&
+                       isValidId(adminId) &&
+                       isValidAdminAccount(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['role', 'authorizedBy', 'updatedAt']);
+
+      allow delete: if isSuperAdmin() && isValidId(adminId);
+    }
+
+    // 2. Users Collection (PII isolated; role locked to 'PLAYER'; players cannot modify balances or role)
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.gamerTag is string && data.gamerTag.size() >= 2 && data.gamerTag.size() <= 50 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.phone is string && data.phone.size() <= 25 &&
+             data.role == 'PLAYER' &&
+             data.freeFireUid is string && data.freeFireUid.size() <= 40 &&
+             data.pubgUid is string && data.pubgUid.size() <= 40 &&
+             data.efootballUid is string && data.efootballUid.size() <= 40 &&
+             data.codmUid is string && data.codmUid.size() <= 40 &&
+             data.availableBalanceBdt is int && data.availableBalanceBdt >= 0 && data.availableBalanceBdt <= 10000000 &&
+             data.winningBalanceBdt is int && data.winningBalanceBdt >= 0 && data.winningBalanceBdt <= 10000000 &&
+             data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 100000 &&
+             data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
+             data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'PLAYER' &&
+                       incoming().availableBalanceBdt == 0 &&
+                       incoming().winningBalanceBdt == 0 &&
+                       incoming().matchesPlayed == 0 &&
+                       incoming().totalKills == 0 &&
+                       incoming().totalWins == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'gamerTag', 'email', 'phone', 'role',
+                         'freeFireUid', 'pubgUid', 'efootballUid', 'codmUid',
+                         'availableBalanceBdt', 'winningBalanceBdt',
+                         'matchesPlayed', 'totalKills', 'totalWins',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'gamerTag', 'email', 'phone', 'role',
+                         'freeFireUid', 'pubgUid', 'efootballUid', 'codmUid',
+                         'availableBalanceBdt', 'winningBalanceBdt',
+                         'matchesPlayed', 'totalKills', 'totalWins',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().role == existing().role &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Player updates their own profile & Game UIDs (cannot touch role, balances, or stats)
+                         (request.auth.uid == userId &&
+                          incoming().email == existing().email &&
+                          incoming().availableBalanceBdt == existing().availableBalanceBdt &&
+                          incoming().winningBalanceBdt == existing().winningBalanceBdt &&
+                          incoming().matchesPlayed == existing().matchesPlayed &&
+                          incoming().totalKills == existing().totalKills &&
+                          incoming().totalWins == existing().totalWins &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'gamerTag', 'phone', 'freeFireUid', 'pubgUid', 'efootballUid', 'codmUid', 'updatedAt'
+                          ])) ||
+                         // Action 2: Authorized Admin updates verified balances or tournament stats
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'gamerTag', 'phone', 'freeFireUid', 'pubgUid', 'efootballUid', 'codmUid',
+                            'availableBalanceBdt', 'winningBalanceBdt', 'matchesPlayed', 'totalKills', 'totalWins', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if false;
+    }
+
+    // 3. Games Collection (Read by signed-in users; Create/Update/Delete restricted strictly to isAdmin())
+    function isValidEsportsGame(data) {
+      return data.organizerId is string && data.organizerId.size() >= 1 && data.organizerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 20 &&
+             data.supportedModes is string && data.supportedModes.size() >= 2 && data.supportedModes.size() <= 120 &&
+             data.defaultRules is string && data.defaultRules.size() >= 5 && data.defaultRules.size() <= 1500 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /games/{gameId} {
+      allow get: if isSignedIn() && isValidId(gameId);
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create: if isAdmin() &&
+                       isValidId(gameId) &&
+                       incoming().organizerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'organizerId', 'name', 'code', 'supportedModes', 'defaultRules', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'organizerId', 'name', 'code', 'supportedModes', 'defaultRules', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEsportsGame(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(gameId) &&
+                       isValidEsportsGame(incoming()) &&
+                       incoming().organizerId == existing().organizerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'supportedModes', 'defaultRules', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(gameId);
+    }
+
+    // 4. Tournaments Collection (Create/Update/Delete restricted strictly to isAdmin())
+    function isValidTournament(data) {
+      return data.organizerId is string && data.organizerId.size() >= 1 && data.organizerId.size() <= 128 &&
+             data.tournamentCode is string && data.tournamentCode.size() >= 3 && data.tournamentCode.size() <= 30 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
+             data.gameName is string && data.gameName.size() >= 2 && data.gameName.size() <= 40 &&
+             data.matchType is string && data.matchType.size() >= 2 && data.matchType.size() <= 30 &&
+             data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
+             data.teamSize is int && data.teamSize >= 1 && data.teamSize <= 4 &&
+             data.entryFeeBdt is int && data.entryFeeBdt >= 0 && data.entryFeeBdt <= 10000 &&
+             data.prizePoolBdt is int && data.prizePoolBdt >= 0 && data.prizePoolBdt <= 500000 &&
+             data.perKillPrizeBdt is int && data.perKillPrizeBdt >= 0 && data.perKillPrizeBdt <= 5000 &&
+             data.maxTeams is int && data.maxTeams >= 2 && data.maxTeams <= 100 &&
+             data.registeredTeamsCount is int && data.registeredTeamsCount >= 0 && data.registeredTeamsCount <= data.maxTeams &&
+             data.startTimeLabel is string && data.startTimeLabel.size() >= 3 && data.startTimeLabel.size() <= 60 &&
+             data.startTimeEpochMillis is int && data.startTimeEpochMillis > 0 &&
+             data.status in ['OPEN', 'LIVE', 'COMPLETED', 'CANCELLED'] &&
+             data.rulesText is string && data.rulesText.size() >= 5 && data.rulesText.size() <= 1500 &&
+             data.joinKeyHint is string && data.joinKeyHint.size() >= 2 && data.joinKeyHint.size() <= 60 &&
+             data.winnerName is string && data.winnerName.size() <= 80 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /tournaments/{tournamentId} {
+      allow get: if isSignedIn() && isValidId(tournamentId);
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create: if isAdmin() &&
+                       isValidId(tournamentId) &&
+                       incoming().organizerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'organizerId', 'tournamentCode', 'title', 'gameName', 'matchType', 'mapName',
+                         'teamSize', 'entryFeeBdt', 'prizePoolBdt', 'perKillPrizeBdt',
+                         'maxTeams', 'registeredTeamsCount', 'startTimeLabel', 'startTimeEpochMillis',
+                         'status', 'rulesText', 'joinKeyHint', 'winnerName', 'visibility',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'organizerId', 'tournamentCode', 'title', 'gameName', 'matchType', 'mapName',
+                         'teamSize', 'entryFeeBdt', 'prizePoolBdt', 'perKillPrizeBdt',
+                         'maxTeams', 'registeredTeamsCount', 'startTimeLabel', 'startTimeEpochMillis',
+                         'status', 'rulesText', 'joinKeyHint', 'winnerName', 'visibility',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTournament(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(tournamentId) &&
+                       isValidTournament(incoming()) &&
+                       incoming().organizerId == existing().organizerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'matchType', 'mapName', 'entryFeeBdt', 'prizePoolBdt', 'perKillPrizeBdt',
+                         'maxTeams', 'registeredTeamsCount', 'startTimeLabel', 'startTimeEpochMillis',
+                         'status', 'rulesText', 'joinKeyHint', 'winnerName', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // 5. Teams Collection
+    function isValidEsportsTeam(data) {
+      return data.captainId is string && data.captainId.size() >= 1 && data.captainId.size() <= 128 &&
+             data.captainName is string && data.captainName.size() >= 2 && data.captainName.size() <= 50 &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 50 &&
+             data.teamTag is string && data.teamTag.size() >= 2 && data.teamTag.size() <= 10 &&
+             data.gameName is string && data.gameName.size() >= 2 && data.gameName.size() <= 40 &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 20 &&
+             data.memberNames is list && data.memberNames.size() >= 1 && data.memberNames.size() <= 6 &&
+             data.memberNames[0] is string &&
+             data.memberGameUids is list && data.memberGameUids.size() >= 1 && data.memberGameUids.size() <= 6 &&
+             data.memberGameUids[0] is string &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 6 &&
+             data.memberUids[0] is string &&
+             data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 10000 &&
+             data.totalEarningsBdt is int && data.totalEarningsBdt >= 0 && data.totalEarningsBdt <= 10000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /teams/{teamId} {
+      allow get: if isSignedIn() &&
+                    isValidId(teamId) &&
+                    (existing().captainId == request.auth.uid ||
+                     request.auth.uid in existing().memberUids ||
+                     isAdmin());
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in existing().memberUids ||
+                      existing().captainId == request.auth.uid ||
+                      isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(teamId) &&
+                       incoming().captainId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().totalWins == 0 &&
+                       incoming().totalEarningsBdt == 0 &&
+                       incoming().keys().hasAll([
+                         'captainId', 'captainName', 'teamName', 'teamTag', 'gameName', 'inviteCode',
+                         'memberNames', 'memberGameUids', 'memberUids', 'totalWins', 'totalEarningsBdt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'captainId', 'captainName', 'teamName', 'teamTag', 'gameName', 'inviteCode',
+                         'memberNames', 'memberGameUids', 'memberUids', 'totalWins', 'totalEarningsBdt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEsportsTeam(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(teamId) &&
+                       isValidEsportsTeam(incoming()) &&
+                       incoming().captainId == existing().captainId &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().captainId == request.auth.uid &&
+                          incoming().totalWins == existing().totalWins &&
+                          incoming().totalEarningsBdt == existing().totalEarningsBdt &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'teamName', 'teamTag', 'gameName', 'memberNames', 'memberGameUids', 'memberUids', 'updatedAt'
+                          ])) ||
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'teamName', 'teamTag', 'gameName', 'memberNames', 'memberGameUids', 'memberUids',
+                            'totalWins', 'totalEarningsBdt', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(teamId) && (existing().captainId == request.auth.uid || isAdmin());
+    }
+
+    // 6. Registrations Collection (Player creates as PENDING_PAYMENT; ONLY Admin/Backend can transition registrationStatus to APPROVED)
+    function isValidRegistration(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.organizerId is string && data.organizerId.size() >= 1 && data.organizerId.size() <= 128 &&
+             data.tournamentId is string && data.tournamentId.size() >= 1 && data.tournamentId.size() <= 128 &&
+             data.tournamentCode is string && data.tournamentCode.size() >= 3 && data.tournamentCode.size() <= 30 &&
+             data.tournamentTitle is string && data.tournamentTitle.size() >= 2 && data.tournamentTitle.size() <= 80 &&
+             data.gameName is string && data.gameName.size() >= 2 && data.gameName.size() <= 40 &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 50 &&
+             data.playerGameUid is string && data.playerGameUid.size() >= 2 && data.playerGameUid.size() <= 40 &&
+             data.entryFeeBdt is int && data.entryFeeBdt >= 0 && data.entryFeeBdt <= 10000 &&
+             data.paymentOrderId is string && data.paymentOrderId.size() >= 3 && data.paymentOrderId.size() <= 128 &&
+             data.paymentProvider in ['bKash', 'Nagad', 'Rocket'] &&
+             data.paymentStatus in ['Created', 'Pending', 'Processing', 'Successful', 'Failed', 'Cancelled', 'Refunded'] &&
+             data.registrationStatus in ['PENDING_PAYMENT', 'APPROVED', 'REJECTED', 'CANCELLED'] &&
+             data.joinKeyEntered is string && data.joinKeyEntered.size() <= 40 &&
+             data.claimedKills is int && data.claimedKills >= 0 && data.claimedKills <= 100 &&
+             data.claimedRank is int && data.claimedRank >= 0 && data.claimedRank <= 100 &&
+             data.resultNote is string && data.resultNote.size() <= 300 &&
+             data.resultStatus in ['NOT_SUBMITTED', 'SUBMITTED', 'VERIFIED_WINNER', 'VERIFIED_PARTICIPANT'] &&
+             data.prizeAwardedBdt is int && data.prizeAwardedBdt >= 0 && data.prizeAwardedBdt <= 500000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /registrations/{registrationId} {
+      allow get: if isSignedIn() &&
+                    isValidId(registrationId) &&
+                    (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(registrationId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().paymentStatus in ['Created', 'Pending'] &&
+                       incoming().registrationStatus == 'PENDING_PAYMENT' &&
+                       incoming().resultStatus == 'NOT_SUBMITTED' &&
+                       incoming().prizeAwardedBdt == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'organizerId', 'tournamentId', 'tournamentCode', 'tournamentTitle', 'gameName',
+                         'teamName', 'playerGameUid', 'entryFeeBdt', 'paymentOrderId', 'paymentProvider',
+                         'paymentStatus', 'registrationStatus', 'joinKeyEntered', 'claimedKills', 'claimedRank',
+                         'resultNote', 'resultStatus', 'prizeAwardedBdt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'organizerId', 'tournamentId', 'tournamentCode', 'tournamentTitle', 'gameName',
+                         'teamName', 'playerGameUid', 'entryFeeBdt', 'paymentOrderId', 'paymentProvider',
+                         'paymentStatus', 'registrationStatus', 'joinKeyEntered', 'claimedKills', 'claimedRank',
+                         'resultNote', 'resultStatus', 'prizeAwardedBdt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidRegistration(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(registrationId) &&
+                       isValidRegistration(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().tournamentId == existing().tournamentId &&
+                       incoming().paymentOrderId == existing().paymentOrderId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Player submits match result OR updates paymentStatus to Processing/Cancelled (NEVER Successful or APPROVED!)
+                         (existing().userId == request.auth.uid &&
+                          existing().resultStatus != 'VERIFIED_WINNER' &&
+                          incoming().registrationStatus == existing().registrationStatus &&
+                          incoming().prizeAwardedBdt == existing().prizeAwardedBdt &&
+                          incoming().paymentStatus in ['Created', 'Pending', 'Processing', 'Cancelled'] &&
+                          incoming().resultStatus in ['NOT_SUBMITTED', 'SUBMITTED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'paymentStatus', 'joinKeyEntered', 'claimedKills', 'claimedRank', 'resultNote', 'resultStatus', 'updatedAt'
+                          ])) ||
+                         // Action 2: Authorized Admin / Backend verifies payment, approves registration, and awards prizes
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'paymentStatus', 'registrationStatus', 'resultStatus', 'prizeAwardedBdt',
+                            'claimedKills', 'claimedRank', 'resultNote', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isAdmin() && isValidId(registrationId);
+    }
+
+    // 7. Payments Collection (bKash, Nagad, Rocket Orders; ONLY Admin/Backend can mark Successful or Refunded)
+    function isValidPaymentOrder(data) {
+      return data.orderId is string && data.orderId.size() >= 3 && data.orderId.size() <= 128 &&
+             data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 80 &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 3 && data.idempotencyKey.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 50 &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 50 &&
+             data.tournamentId is string && data.tournamentId.size() >= 1 && data.tournamentId.size() <= 128 &&
+             data.tournamentCode is string && data.tournamentCode.size() >= 3 && data.tournamentCode.size() <= 30 &&
+             data.tournamentName is string && data.tournamentName.size() >= 2 && data.tournamentName.size() <= 80 &&
+             data.registrationId is string && data.registrationId.size() >= 1 && data.registrationId.size() <= 128 &&
+             data.provider in ['bKash', 'Nagad', 'Rocket'] &&
+             data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 100000 &&
+             data.currency == 'BDT' &&
+             data.payerAccount is string && data.payerAccount.size() >= 3 && data.payerAccount.size() <= 25 &&
+             data.providerTrxId is string && data.providerTrxId.size() <= 60 &&
+             data.status in ['Created', 'Pending', 'Processing', 'Successful', 'Failed', 'Cancelled', 'Refunded'] &&
+             data.verificationMethod is string && data.verificationMethod.size() <= 120 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() &&
+                    isValidId(paymentId) &&
+                    (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().orderId == paymentId &&
+                       incoming().status in ['Created', 'Pending'] &&
+                       incoming().keys().hasAll([
+                         'orderId', 'transactionRef', 'idempotencyKey', 'userId', 'playerName', 'teamName',
+                         'tournamentId', 'tournamentCode', 'tournamentName', 'registrationId', 'provider',
+                         'amountBdt', 'currency', 'payerAccount', 'providerTrxId', 'status', 'verificationMethod',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'orderId', 'transactionRef', 'idempotencyKey', 'userId', 'playerName', 'teamName',
+                         'tournamentId', 'tournamentCode', 'tournamentName', 'registrationId', 'provider',
+                         'amountBdt', 'currency', 'payerAccount', 'providerTrxId', 'status', 'verificationMethod',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPaymentOrder(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPaymentOrder(incoming()) &&
+                       incoming().orderId == existing().orderId &&
+                       incoming().transactionRef == existing().transactionRef &&
+                       incoming().idempotencyKey == existing().idempotencyKey &&
+                       incoming().userId == existing().userId &&
+                       incoming().amountBdt == existing().amountBdt &&
+                       incoming().currency == existing().currency &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Player submits payerAccount/providerTrxId to move order into Processing, or cancels before verification
+                         (existing().userId == request.auth.uid &&
+                          existing().status in ['Created', 'Pending', 'Processing'] &&
+                          incoming().status in ['Pending', 'Processing', 'Cancelled'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'payerAccount', 'providerTrxId', 'status', 'updatedAt'
+                          ])) ||
+                         // Action 2: Authorized Admin / Server-to-Server Backend verifies payment (Successful, Failed, Refunded)
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'providerTrxId', 'status', 'verificationMethod', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if false;
+    }
+
+    // 8. Payment Providers Configuration Collection (Read by signed-in users; Writable ONLY by isAdmin())
+    function isValidPaymentProviderConfig(data) {
+      return data.providerId in ['bKash', 'Nagad', 'Rocket'] &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+             data.apiDocumentation is string && data.apiDocumentation.size() >= 2 && data.apiDocumentation.size() <= 120 &&
+             data.merchantStatus in ['PENDING_CONFIGURATION', 'SANDBOX_ACTIVE', 'LIVE_MERCHANT_VERIFIED'] &&
+             data.environmentMode in ['SANDBOX', 'PRODUCTION'] &&
+             data.merchantDisplayNumber is string && data.merchantDisplayNumber.size() >= 3 && data.merchantDisplayNumber.size() <= 30 &&
+             data.enabled is bool &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /paymentProviders/{providerId} {
+      allow get: if isSignedIn() && isValidId(providerId);
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create, update: if isAdmin() &&
+                               isValidId(providerId) &&
+                               incoming().providerId == providerId &&
+                               incoming().keys().hasAll([
+                                 'providerId', 'displayName', 'apiDocumentation', 'merchantStatus',
+                                 'environmentMode', 'merchantDisplayNumber', 'enabled', 'visibility', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'providerId', 'displayName', 'apiDocumentation', 'merchantStatus',
+                                 'environmentMode', 'merchantDisplayNumber', 'enabled', 'visibility', 'updatedAt'
+                               ]) &&
+                               isValidPaymentProviderConfig(incoming());
+
+      allow delete: if false;
+    }
+
+    // 9. Wallets Collection (Player can initialize 0-balance wallet; ONLY Admin/Backend can modify balances)
+    function isValidPlayerWallet(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.gamerTag is string && data.gamerTag.size() >= 2 && data.gamerTag.size() <= 50 &&
+             data.availableBalanceBdt is int && data.availableBalanceBdt >= 0 && data.availableBalanceBdt <= 10000000 &&
+             data.winningBalanceBdt is int && data.winningBalanceBdt >= 0 && data.winningBalanceBdt <= 10000000 &&
+             data.totalDepositedBdt is int && data.totalDepositedBdt >= 0 && data.totalDepositedBdt <= 100000000 &&
+             data.totalEntryFeesBdt is int && data.totalEntryFeesBdt >= 0 && data.totalEntryFeesBdt <= 100000000 &&
+             data.totalPrizesWonBdt is int && data.totalPrizesWonBdt >= 0 && data.totalPrizesWonBdt <= 100000000 &&
+             data.totalWithdrawnBdt is int && data.totalWithdrawnBdt >= 0 && data.totalWithdrawnBdt <= 100000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().availableBalanceBdt == 0 &&
+                       incoming().winningBalanceBdt == 0 &&
+                       incoming().totalDepositedBdt == 0 &&
+                       incoming().totalEntryFeesBdt == 0 &&
+                       incoming().totalPrizesWonBdt == 0 &&
+                       incoming().totalWithdrawnBdt == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'gamerTag', 'availableBalanceBdt', 'winningBalanceBdt',
+                         'totalDepositedBdt', 'totalEntryFeesBdt', 'totalPrizesWonBdt', 'totalWithdrawnBdt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'gamerTag', 'availableBalanceBdt', 'winningBalanceBdt',
+                         'totalDepositedBdt', 'totalEntryFeesBdt', 'totalPrizesWonBdt', 'totalWithdrawnBdt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPlayerWallet(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(userId) &&
+                       isValidPlayerWallet(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'gamerTag', 'availableBalanceBdt', 'winningBalanceBdt',
+                         'totalDepositedBdt', 'totalEntryFeesBdt', 'totalPrizesWonBdt', 'totalWithdrawnBdt', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // 10. Transactions Collection (Immutable financial ledger)
+    function isValidLedgerTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.gamerTag is string && data.gamerTag.size() >= 2 && data.gamerTag.size() <= 50 &&
+             data.category in ['DEPOSIT', 'ENTRY_FEE', 'PRIZE', 'WITHDRAWAL', 'REFUND'] &&
+             data.provider in ['bKash', 'Nagad', 'Rocket', 'Platform Wallet'] &&
+             data.referenceId is string && data.referenceId.size() >= 2 && data.referenceId.size() <= 128 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 500000 &&
+             data.status in ['Created', 'Pending', 'Processing', 'Successful', 'Failed', 'Cancelled', 'Refunded'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(transactionId) &&
+                       ((incoming().userId == request.auth.uid &&
+                         incoming().status in ['Created', 'Pending', 'Processing'] &&
+                         incoming().category in ['DEPOSIT', 'ENTRY_FEE', 'WITHDRAWAL']) ||
+                        isAdmin()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'gamerTag', 'category', 'provider', 'referenceId',
+                         'title', 'amountBdt', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'gamerTag', 'category', 'provider', 'referenceId',
+                         'title', 'amountBdt', 'status', 'createdAt'
+                       ]) &&
+                       isValidLedgerTransaction(incoming());
+
+      // Only Admin can update status on ledger entries; entries can never be deleted
+      allow update: if isAdmin() &&
+                       isValidId(transactionId) &&
+                       isValidLedgerTransaction(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().category == existing().category &&
+                       incoming().amountBdt == existing().amountBdt &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if false;
+    }
+
+    // 11. Withdrawals Collection (Player requests as PENDING_REVIEW; ONLY Admin can mark PAID_VERIFIED with payoutTrxRef)
+    function isValidWithdrawalRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.gamerTag is string && data.gamerTag.size() >= 2 && data.gamerTag.size() <= 50 &&
+             data.provider in ['bKash', 'Nagad', 'Rocket'] &&
+             data.receiverNumber is string && data.receiverNumber.size() >= 6 && data.receiverNumber.size() <= 25 &&
+             data.amountBdt is int && data.amountBdt >= 50 && data.amountBdt <= 500000 &&
+             data.status in ['PENDING_REVIEW', 'APPROVED_PROCESSING', 'PAID_VERIFIED', 'REJECTED'] &&
+             data.payoutTrxRef is string && data.payoutTrxRef.size() <= 60 &&
+             data.adminNote is string && data.adminNote.size() <= 200 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow get: if isSignedIn() && isValidId(withdrawalId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(withdrawalId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING_REVIEW' &&
+                       incoming().payoutTrxRef == '' &&
+                       incoming().keys().hasAll([
+                         'userId', 'gamerTag', 'provider', 'receiverNumber', 'amountBdt',
+                         'status', 'payoutTrxRef', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'gamerTag', 'provider', 'receiverNumber', 'amountBdt',
+                         'status', 'payoutTrxRef', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWithdrawalRequest(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(withdrawalId) &&
+                       isValidWithdrawalRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().amountBdt == existing().amountBdt &&
+                       incoming().createdAt == existing().createdAt &&
+                       (incoming().status != 'PAID_VERIFIED' || incoming().payoutTrxRef.size() >= 3) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'payoutTrxRef', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // 12. Prizes Collection (Issued strictly by isAdmin())
+    function isValidPrizeDistribution(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.gamerTag is string && data.gamerTag.size() >= 2 && data.gamerTag.size() <= 50 &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 50 &&
+             data.tournamentId is string && data.tournamentId.size() >= 1 && data.tournamentId.size() <= 128 &&
+             data.tournamentTitle is string && data.tournamentTitle.size() >= 2 && data.tournamentTitle.size() <= 80 &&
+             data.placementRank is int && data.placementRank >= 1 && data.placementRank <= 100 &&
+             data.killsCount is int && data.killsCount >= 0 && data.killsCount <= 100 &&
+             data.prizeAmountBdt is int && data.prizeAmountBdt >= 1 && data.prizeAmountBdt <= 500000 &&
+             data.approvedByAdminId is string && data.approvedByAdminId.size() >= 1 && data.approvedByAdminId.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /prizes/{prizeId} {
+      allow get: if isSignedIn() && isValidId(prizeId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin() &&
+                       isValidId(prizeId) &&
+                       incoming().approvedByAdminId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'gamerTag', 'teamName', 'tournamentId', 'tournamentTitle',
+                         'placementRank', 'killsCount', 'prizeAmountBdt', 'approvedByAdminId', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'gamerTag', 'teamName', 'tournamentId', 'tournamentTitle',
+                         'placementRank', 'killsCount', 'prizeAmountBdt', 'approvedByAdminId', 'createdAt'
+                       ]) &&
+                       isValidPrizeDistribution(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 13. Protected Game Rooms Collection (gameRooms/{tournamentId} — readable ONLY by approvedParticipantUids or isAdmin())
+    function isValidGameRoom(data) {
+      return data.tournamentId is string && data.tournamentId.size() >= 1 && data.tournamentId.size() <= 128 &&
+             data.organizerId is string && data.organizerId.size() >= 1 && data.organizerId.size() <= 128 &&
+             data.joinKey is string && data.joinKey.size() >= 3 && data.joinKey.size() <= 40 &&
+             data.roomId is string && data.roomId.size() <= 40 &&
+             data.roomPassword is string && data.roomPassword.size() <= 40 &&
+             data.releaseTimeEpochMillis is int && data.releaseTimeEpochMillis > 0 &&
+             data.credentialsReleased is bool &&
+             data.approvedParticipantUids is list && data.approvedParticipantUids.size() <= 100 &&
+             (data.approvedParticipantUids.size() == 0 || data.approvedParticipantUids[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /gameRooms/{tournamentId} {
+      allow get: if isSignedIn() &&
+                    isValidId(tournamentId) &&
+                    ((resource != null && request.auth.uid in existing().approvedParticipantUids) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(tournamentId) &&
+                       incoming().tournamentId == tournamentId &&
+                       incoming().keys().hasAll([
+                         'tournamentId', 'organizerId', 'joinKey', 'roomId', 'roomPassword',
+                         'releaseTimeEpochMillis', 'credentialsReleased', 'approvedParticipantUids',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'tournamentId', 'organizerId', 'joinKey', 'roomId', 'roomPassword',
+                         'releaseTimeEpochMillis', 'credentialsReleased', 'approvedParticipantUids',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidGameRoom(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(tournamentId) &&
+                       isValidGameRoom(incoming()) &&
+                       incoming().tournamentId == existing().tournamentId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'joinKey', 'roomId', 'roomPassword', 'releaseTimeEpochMillis',
+                         'credentialsReleased', 'approvedParticipantUids', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // 14. Matches Collection (Scheduled match rounds; writable strictly by isAdmin())
+    function isValidTournamentMatch(data) {
+      return data.tournamentId is string && data.tournamentId.size() >= 1 && data.tournamentId.size() <= 128 &&
+             data.tournamentTitle is string && data.tournamentTitle.size() >= 2 && data.tournamentTitle.size() <= 80 &&
+             data.gameName is string && data.gameName.size() >= 2 && data.gameName.size() <= 40 &&
+             data.roundLabel is string && data.roundLabel.size() >= 2 && data.roundLabel.size() <= 60 &&
+             data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
+             data.startTimeLabel is string && data.startTimeLabel.size() >= 2 && data.startTimeLabel.size() <= 60 &&
+             data.status in ['SCHEDULED', 'LIVE', 'COMPLETED'] &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId);
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create: if isAdmin() &&
+                       isValidId(matchId) &&
+                       incoming().keys().hasAll([
+                         'tournamentId', 'tournamentTitle', 'gameName', 'roundLabel', 'mapName',
+                         'startTimeLabel', 'status', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'tournamentId', 'tournamentTitle', 'gameName', 'roundLabel', 'mapName',
+                         'startTimeLabel', 'status', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTournamentMatch(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(matchId) &&
+                       isValidTournamentMatch(incoming()) &&
+                       incoming().tournamentId == existing().tournamentId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'roundLabel', 'mapName', 'startTimeLabel', 'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+
+    // 15. Results Collection (Match results; players can submit as SUBMITTED with prizeWonBdt == 0; Admin verifies)
+    function isValidMatchResultRecord(data) {
+      return data.tournamentId is string && data.tournamentId.size() >= 1 && data.tournamentId.size() <= 128 &&
+             data.tournamentTitle is string && data.tournamentTitle.size() >= 2 && data.tournamentTitle.size() <= 80 &&
+             data.gameName is string && data.gameName.size() >= 2 && data.gameName.size() <= 40 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 50 &&
+             data.kills is int && data.kills >= 0 && data.kills <= 100 &&
+             data.placementRank is int && data.placementRank >= 1 && data.placementRank <= 100 &&
+             data.prizeWonBdt is int && data.prizeWonBdt >= 0 && data.prizeWonBdt <= 500000 &&
+             data.status in ['SUBMITTED', 'VERIFIED_WINNER', 'VERIFIED_PARTICIPANT', 'DISQUALIFIED'] &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /results/{resultId} {
+      allow get: if isSignedIn() && isValidId(resultId);
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create: if isSignedIn() &&
+                       isValidId(resultId) &&
+                       ((incoming().userId == request.auth.uid &&
+                         incoming().status == 'SUBMITTED' &&
+                         incoming().prizeWonBdt == 0) ||
+                        isAdmin()) &&
+                       incoming().keys().hasAll([
+                         'tournamentId', 'tournamentTitle', 'gameName', 'userId', 'teamName',
+                         'kills', 'placementRank', 'prizeWonBdt', 'status', 'visibility',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'tournamentId', 'tournamentTitle', 'gameName', 'userId', 'teamName',
+                         'kills', 'placementRank', 'prizeWonBdt', 'status', 'visibility',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidMatchResultRecord(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(resultId) &&
+                       isValidMatchResultRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().tournamentId == existing().tournamentId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'kills', 'placementRank', 'prizeWonBdt', 'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+
+    // 16. Leaderboard Collection (Writable strictly by isAdmin())
+    function isValidLeaderboardEntry(data) {
+      return data.playerId is string && data.playerId.size() >= 1 && data.playerId.size() <= 128 &&
+             data.gamerTag is string && data.gamerTag.size() >= 2 && data.gamerTag.size() <= 50 &&
+             data.gameName is string && data.gameName.size() >= 2 && data.gameName.size() <= 40 &&
+             data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
+             data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+             data.totalPoints is int && data.totalPoints >= 0 && data.totalPoints <= 10000000 &&
+             data.prizeWonBdt is int && data.prizeWonBdt >= 0 && data.prizeWonBdt <= 10000000 &&
+             data.tierBadge is string && data.tierBadge.size() >= 2 && data.tierBadge.size() <= 30 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create: if isAdmin() &&
+                       isValidId(entryId) &&
+                       incoming().keys().hasAll([
+                         'playerId', 'gamerTag', 'gameName', 'totalKills', 'totalWins',
+                         'totalPoints', 'prizeWonBdt', 'tierBadge', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'playerId', 'gamerTag', 'gameName', 'totalKills', 'totalWins',
+                         'totalPoints', 'prizeWonBdt', 'tierBadge', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(entryId) &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       incoming().playerId == existing().playerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'gamerTag', 'totalKills', 'totalWins', 'totalPoints', 'prizeWonBdt', 'tierBadge', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // 17. Notifications Collection (Writable strictly by isAdmin())
+    function isValidNotification(data) {
+      return data.targetScope is string && data.targetScope.size() >= 2 && data.targetScope.size() <= 128 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.body is string && data.body.size() >= 3 && data.body.size() <= 500 &&
+             data.category in ['ROOM_ID', 'TOURNAMENT', 'WINNER', 'WALLET', 'PAYMENT'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() &&
+                    isValidId(notificationId) &&
+                    (existing().targetScope == 'ALL' || existing().targetScope == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().targetScope == 'ALL' || existing().targetScope == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin() &&
+                       isValidId(notificationId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'targetScope', 'title', 'body', 'category', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'targetScope', 'title', 'body', 'category', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidNotification(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // 18. Admin Activity Logs Collection (adminLogs — readable & append-only strictly by isAdmin(); immutable)
+    function isValidAdminLog(data) {
+      return data.adminId is string && data.adminId.size() >= 1 && data.adminId.size() <= 128 &&
+             data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 120 &&
+             data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 60 &&
+             data.targetEntity is string && data.targetEntity.size() >= 2 && data.targetEntity.size() <= 150 &&
+             data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 500 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(logId) &&
+                       incoming().adminId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'adminId', 'adminEmail', 'actionType', 'targetEntity', 'summary', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'adminId', 'adminEmail', 'actionType', 'targetEntity', 'summary', 'createdAt'
+                       ]) &&
+                       isValidAdminLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}

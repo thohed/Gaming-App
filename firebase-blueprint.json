@@ -1,0 +1,486 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Player account profile with isolated PII and game UIDs. Role is strictly PLAYER and cannot be modified by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID." },
+        "gamerTag": { "type": "string", "description": "Player display name." },
+        "email": { "type": "string", "description": "Player email address (PII)." },
+        "phone": { "type": "string", "description": "Bangladesh mobile number (PII)." },
+        "role": { "type": "string", "enum": ["PLAYER"], "description": "Immutable player role marker." },
+        "freeFireUid": { "type": "string", "description": "Free Fire Game UID." },
+        "pubgUid": { "type": "string", "description": "PUBG Mobile Game UID." },
+        "efootballUid": { "type": "string", "description": "eFootball Game UID." },
+        "codmUid": { "type": "string", "description": "Call of Duty Mobile Game UID." },
+        "availableBalanceBdt": { "type": "integer", "description": "Verified deposit balance in BDT." },
+        "winningBalanceBdt": { "type": "integer", "description": "Verified withdrawable prize balance in BDT." },
+        "matchesPlayed": { "type": "integer", "description": "Total tournaments played." },
+        "totalKills": { "type": "integer", "description": "Total verified eliminations." },
+        "totalWins": { "type": "integer", "description": "Total tournament wins." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "userId", "gamerTag", "email", "phone", "role",
+        "freeFireUid", "pubgUid", "efootballUid", "codmUid",
+        "availableBalanceBdt", "winningBalanceBdt",
+        "matchesPlayed", "totalKills", "totalWins",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Trusted administrator registry writable ONLY by Super Admin or backend Admin SDK.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin Firebase UID." },
+        "email": { "type": "string", "description": "Admin email address." },
+        "role": { "type": "string", "enum": ["ADMIN", "SUPER_ADMIN"], "description": "Administrative privilege tier." },
+        "authorizedBy": { "type": "string", "description": "Super Admin UID who authorized this administrator." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "email", "role", "authorizedBy", "createdAt", "updatedAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Esports tournament managed exclusively by authorized Administrators.",
+      "type": "object",
+      "properties": {
+        "organizerId": { "type": "string", "description": "Admin creator UID." },
+        "tournamentCode": { "type": "string", "description": "Unique human-readable tournament code." },
+        "title": { "type": "string", "description": "Tournament title." },
+        "gameName": { "type": "string", "description": "Game title." },
+        "matchType": { "type": "string", "description": "Match format (Solo, Duo, Squad, Clash Squad, 1v1 Arena, TDM 4v4)." },
+        "mapName": { "type": "string", "description": "Arena or map name." },
+        "teamSize": { "type": "integer", "description": "Players per team (1-4)." },
+        "entryFeeBdt": { "type": "integer", "description": "Entry fee per team in BDT." },
+        "prizePoolBdt": { "type": "integer", "description": "Total prize pool in BDT." },
+        "perKillPrizeBdt": { "type": "integer", "description": "Per-kill reward in BDT." },
+        "maxTeams": { "type": "integer", "description": "Maximum allowed teams." },
+        "registeredTeamsCount": { "type": "integer", "description": "Current registered teams count." },
+        "startTimeLabel": { "type": "string", "description": "Formatted starting date and time." },
+        "startTimeEpochMillis": { "type": "integer", "description": "Epoch milliseconds for countdown timer." },
+        "status": { "type": "string", "enum": ["OPEN", "LIVE", "COMPLETED", "CANCELLED"], "description": "Tournament status." },
+        "rulesText": { "type": "string", "description": "Tournament rules." },
+        "joinKeyHint": { "type": "string", "description": "Join key instruction." },
+        "winnerName": { "type": "string", "description": "Verified winner name." },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Public query alignment flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "organizerId", "tournamentCode", "title", "gameName", "matchType", "mapName",
+        "teamSize", "entryFeeBdt", "prizePoolBdt", "perKillPrizeBdt",
+        "maxTeams", "registeredTeamsCount", "startTimeLabel", "startTimeEpochMillis",
+        "status", "rulesText", "joinKeyHint", "winnerName", "visibility",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "EsportsGame": {
+      "title": "EsportsGame",
+      "description": "Supported game catalog managed by Administrators.",
+      "type": "object",
+      "properties": {
+        "organizerId": { "type": "string", "description": "Admin UID." },
+        "name": { "type": "string", "description": "Game title." },
+        "code": { "type": "string", "description": "Short game code." },
+        "supportedModes": { "type": "string", "description": "Supported modes." },
+        "defaultRules": { "type": "string", "description": "Default rules." },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Public query flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["organizerId", "name", "code", "supportedModes", "defaultRules", "visibility", "createdAt", "updatedAt"]
+    },
+    "EsportsTeam": {
+      "title": "EsportsTeam",
+      "description": "Player-created team roster and invitation code.",
+      "type": "object",
+      "properties": {
+        "captainId": { "type": "string", "description": "Team captain UID." },
+        "captainName": { "type": "string", "description": "Captain gamer tag." },
+        "teamName": { "type": "string", "description": "Squad name." },
+        "teamTag": { "type": "string", "description": "Short clan tag." },
+        "gameName": { "type": "string", "description": "Primary game." },
+        "inviteCode": { "type": "string", "description": "Invitation code." },
+        "memberNames": { "type": "string", "description": "Bounded list of member names (<= 6)." },
+        "memberGameUids": { "type": "string", "description": "Bounded list of member game UIDs (<= 6)." },
+        "memberUids": { "type": "string", "description": "Bounded list of member auth UIDs (<= 6)." },
+        "totalWins": { "type": "integer", "description": "Team wins." },
+        "totalEarningsBdt": { "type": "integer", "description": "Team earnings in BDT." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "captainId", "captainName", "teamName", "teamTag", "gameName", "inviteCode",
+        "memberNames", "memberGameUids", "memberUids", "totalWins", "totalEarningsBdt",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "TournamentRegistration": {
+      "title": "TournamentRegistration",
+      "description": "Player or team registration linked to a payment gateway order. Approved only after backend payment verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player UID." },
+        "organizerId": { "type": "string", "description": "Tournament organizer UID." },
+        "tournamentId": { "type": "string", "description": "Tournament ID." },
+        "tournamentCode": { "type": "string", "description": "Tournament code." },
+        "tournamentTitle": { "type": "string", "description": "Tournament title." },
+        "gameName": { "type": "string", "description": "Game name." },
+        "teamName": { "type": "string", "description": "Team name." },
+        "playerGameUid": { "type": "string", "description": "In-game UID." },
+        "entryFeeBdt": { "type": "integer", "description": "Entry fee in BDT." },
+        "paymentOrderId": { "type": "string", "description": "Linked payment order ID." },
+        "paymentProvider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket"], "description": "Selected payment gateway." },
+        "paymentStatus": { "type": "string", "enum": ["Created", "Pending", "Processing", "Successful", "Failed", "Cancelled", "Refunded"], "description": "Payment gateway status." },
+        "registrationStatus": { "type": "string", "enum": ["PENDING_PAYMENT", "APPROVED", "REJECTED", "CANCELLED"], "description": "Registration approval status." },
+        "joinKeyEntered": { "type": "string", "description": "Join key submitted." },
+        "claimedKills": { "type": "integer", "description": "Claimed eliminations." },
+        "claimedRank": { "type": "integer", "description": "Claimed rank." },
+        "resultNote": { "type": "string", "description": "Match result proof summary." },
+        "resultStatus": { "type": "string", "enum": ["NOT_SUBMITTED", "SUBMITTED", "VERIFIED_WINNER", "VERIFIED_PARTICIPANT"], "description": "Result verification status." },
+        "prizeAwardedBdt": { "type": "integer", "description": "Prize awarded in BDT." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "userId", "organizerId", "tournamentId", "tournamentCode", "tournamentTitle", "gameName",
+        "teamName", "playerGameUid", "entryFeeBdt", "paymentOrderId", "paymentProvider",
+        "paymentStatus", "registrationStatus", "joinKeyEntered", "claimedKills", "claimedRank",
+        "resultNote", "resultStatus", "prizeAwardedBdt", "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Payment gateway order record for bKash, Nagad, or Rocket with server-to-server verification and idempotency.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "description": "Unique payment order ID." },
+        "transactionRef": { "type": "string", "description": "Unique merchant transaction reference." },
+        "idempotencyKey": { "type": "string", "description": "Idempotency key preventing duplicate processing." },
+        "userId": { "type": "string", "description": "Player UID." },
+        "playerName": { "type": "string", "description": "Player gamer tag." },
+        "teamName": { "type": "string", "description": "Team name." },
+        "tournamentId": { "type": "string", "description": "Tournament ID." },
+        "tournamentCode": { "type": "string", "description": "Tournament code." },
+        "tournamentName": { "type": "string", "description": "Tournament title." },
+        "registrationId": { "type": "string", "description": "Linked registration document ID." },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket"], "description": "Bangladesh payment gateway provider." },
+        "amountBdt": { "type": "integer", "description": "Total payable amount in BDT." },
+        "currency": { "type": "string", "enum": ["BDT"], "description": "Transaction currency." },
+        "payerAccount": { "type": "string", "description": "Payer mobile wallet number." },
+        "providerTrxId": { "type": "string", "description": "Gateway transaction reference ID." },
+        "status": { "type": "string", "enum": ["Created", "Pending", "Processing", "Successful", "Failed", "Cancelled", "Refunded"], "description": "Payment lifecycle status." },
+        "verificationMethod": { "type": "string", "description": "Server-to-server verification source." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "orderId", "transactionRef", "idempotencyKey", "userId", "playerName", "teamName",
+        "tournamentId", "tournamentCode", "tournamentName", "registrationId", "provider",
+        "amountBdt", "currency", "payerAccount", "providerTrxId", "status", "verificationMethod",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentProviderConfig": {
+      "title": "PaymentProviderConfig",
+      "description": "Public gateway configuration status for bKash, Nagad, and Rocket (never stores secret keys).",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "enum": ["bKash", "Nagad", "Rocket"], "description": "Provider identifier." },
+        "displayName": { "type": "string", "description": "Provider display name." },
+        "apiDocumentation": { "type": "string", "description": "Official API specification name." },
+        "merchantStatus": { "type": "string", "enum": ["PENDING_CONFIGURATION", "SANDBOX_ACTIVE", "LIVE_MERCHANT_VERIFIED"], "description": "Merchant approval & configuration state." },
+        "environmentMode": { "type": "string", "enum": ["SANDBOX", "PRODUCTION"], "description": "Gateway mode." },
+        "merchantDisplayNumber": { "type": "string", "description": "Public merchant reference number." },
+        "enabled": { "type": "boolean", "description": "Whether selectable in checkout." },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Public query alignment flag." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "providerId", "displayName", "apiDocumentation", "merchantStatus",
+        "environmentMode", "merchantDisplayNumber", "enabled", "visibility", "updatedAt"
+      ]
+    },
+    "PlayerWallet": {
+      "title": "PlayerWallet",
+      "description": "Dedicated player wallet record maintained by backend verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner player UID." },
+        "gamerTag": { "type": "string", "description": "Player gamer tag." },
+        "availableBalanceBdt": { "type": "integer", "description": "Available deposit balance in BDT." },
+        "winningBalanceBdt": { "type": "integer", "description": "Withdrawable prize winning balance in BDT." },
+        "totalDepositedBdt": { "type": "integer", "description": "Lifetime verified deposits in BDT." },
+        "totalEntryFeesBdt": { "type": "integer", "description": "Lifetime tournament entry fees in BDT." },
+        "totalPrizesWonBdt": { "type": "integer", "description": "Lifetime prizes won in BDT." },
+        "totalWithdrawnBdt": { "type": "integer", "description": "Lifetime verified withdrawals in BDT." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "userId", "gamerTag", "availableBalanceBdt", "winningBalanceBdt",
+        "totalDepositedBdt", "totalEntryFeesBdt", "totalPrizesWonBdt", "totalWithdrawnBdt",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Immutable financial transaction ledger entry covering deposits, entry fees, prizes, withdrawals, and refunds.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Account owner UID." },
+        "gamerTag": { "type": "string", "description": "Player gamer tag." },
+        "category": { "type": "string", "enum": ["DEPOSIT", "ENTRY_FEE", "PRIZE", "WITHDRAWAL", "REFUND"], "description": "Ledger category." },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Platform Wallet"], "description": "Payment channel." },
+        "referenceId": { "type": "string", "description": "Order ID, Registration ID, or Payout Reference." },
+        "title": { "type": "string", "description": "Human-readable description." },
+        "amountBdt": { "type": "integer", "description": "Transaction amount in BDT." },
+        "status": { "type": "string", "enum": ["Created", "Pending", "Processing", "Successful", "Failed", "Cancelled", "Refunded"], "description": "Transaction verification status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "userId", "gamerTag", "category", "provider", "referenceId",
+        "title", "amountBdt", "status", "createdAt"
+      ]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Player prize withdrawal request requiring administrator review and verified payout reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player UID." },
+        "gamerTag": { "type": "string", "description": "Player gamer tag." },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket"], "description": "Payout channel." },
+        "receiverNumber": { "type": "string", "description": "Destination mobile wallet number." },
+        "amountBdt": { "type": "integer", "description": "Requested withdrawal amount in BDT." },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "APPROVED_PROCESSING", "PAID_VERIFIED", "REJECTED"], "description": "Payout lifecycle state." },
+        "payoutTrxRef": { "type": "string", "description": "Verified payout transaction reference recorded by Admin." },
+        "adminNote": { "type": "string", "description": "Admin review note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "userId", "gamerTag", "provider", "receiverNumber", "amountBdt",
+        "status", "payoutTrxRef", "adminNote", "createdAt", "updatedAt"
+      ]
+    },
+    "PrizeDistribution": {
+      "title": "PrizeDistribution",
+      "description": "Official prize distribution record issued by Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Recipient player UID." },
+        "gamerTag": { "type": "string", "description": "Recipient gamer tag." },
+        "teamName": { "type": "string", "description": "Winning team name." },
+        "tournamentId": { "type": "string", "description": "Tournament ID." },
+        "tournamentTitle": { "type": "string", "description": "Tournament title." },
+        "placementRank": { "type": "integer", "description": "Final placement rank." },
+        "killsCount": { "type": "integer", "description": "Verified kills." },
+        "prizeAmountBdt": { "type": "integer", "description": "Total prize credited in BDT." },
+        "approvedByAdminId": { "type": "string", "description": "Approving Admin UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "userId", "gamerTag", "teamName", "tournamentId", "tournamentTitle",
+        "placementRank", "killsCount", "prizeAmountBdt", "approvedByAdminId", "createdAt"
+      ]
+    },
+    "GameRoom": {
+      "title": "GameRoom",
+      "description": "Protected Custom Game Room ID and Password accessible ONLY to approved participants and Admins.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "description": "Tournament ID." },
+        "organizerId": { "type": "string", "description": "Admin UID." },
+        "joinKey": { "type": "string", "description": "Tournament Join Key." },
+        "roomId": { "type": "string", "description": "Custom Game Room ID." },
+        "roomPassword": { "type": "string", "description": "Custom Game Room Password." },
+        "releaseTimeEpochMillis": { "type": "integer", "description": "Release timestamp in epoch ms." },
+        "credentialsReleased": { "type": "boolean", "description": "Whether released to approved participants." },
+        "approvedParticipantUids": { "type": "string", "description": "Bounded list of approved participant UIDs (<= 100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tournamentId", "organizerId", "joinKey", "roomId", "roomPassword",
+        "releaseTimeEpochMillis", "credentialsReleased", "approvedParticipantUids",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "TournamentMatch": {
+      "title": "TournamentMatch",
+      "description": "Scheduled match round inside a tournament.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "description": "Parent tournament ID." },
+        "tournamentTitle": { "type": "string", "description": "Parent tournament title." },
+        "gameName": { "type": "string", "description": "Game name." },
+        "roundLabel": { "type": "string", "description": "Round name (e.g., Qualifier Round 1, Grand Final)." },
+        "mapName": { "type": "string", "description": "Map name." },
+        "startTimeLabel": { "type": "string", "description": "Match schedule." },
+        "status": { "type": "string", "enum": ["SCHEDULED", "LIVE", "COMPLETED"], "description": "Match status." },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Public query flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tournamentId", "tournamentTitle", "gameName", "roundLabel", "mapName",
+        "startTimeLabel", "status", "visibility", "createdAt", "updatedAt"
+      ]
+    },
+    "MatchResultRecord": {
+      "title": "MatchResultRecord",
+      "description": "Verified match result record published on the platform.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "description": "Tournament ID." },
+        "tournamentTitle": { "type": "string", "description": "Tournament title." },
+        "gameName": { "type": "string", "description": "Game title." },
+        "userId": { "type": "string", "description": "Player UID." },
+        "teamName": { "type": "string", "description": "Team name." },
+        "kills": { "type": "integer", "description": "Eliminations count." },
+        "placementRank": { "type": "integer", "description": "Placement rank." },
+        "prizeWonBdt": { "type": "integer", "description": "Prize won in BDT." },
+        "status": { "type": "string", "enum": ["SUBMITTED", "VERIFIED_WINNER", "VERIFIED_PARTICIPANT", "DISQUALIFIED"], "description": "Verification status." },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Public query flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tournamentId", "tournamentTitle", "gameName", "userId", "teamName",
+        "kills", "placementRank", "prizeWonBdt", "status", "visibility",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Verified leaderboard standing.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "description": "Player UID." },
+        "gamerTag": { "type": "string", "description": "Player or team name." },
+        "gameName": { "type": "string", "description": "Game name." },
+        "totalKills": { "type": "integer", "description": "Verified kills." },
+        "totalWins": { "type": "integer", "description": "Verified wins." },
+        "totalPoints": { "type": "integer", "description": "Ranking points." },
+        "prizeWonBdt": { "type": "integer", "description": "Total prize won in BDT." },
+        "tierBadge": { "type": "string", "description": "Tier badge." },
+        "visibility": { "type": "string", "enum": ["PUBLIC"], "description": "Public query flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "playerId", "gamerTag", "gameName", "totalKills", "totalWins",
+        "totalPoints", "prizeWonBdt", "tierBadge", "visibility", "createdAt", "updatedAt"
+      ]
+    },
+    "EsportsNotification": {
+      "title": "EsportsNotification",
+      "description": "Platform notification or Room ID release alert.",
+      "type": "object",
+      "properties": {
+        "targetScope": { "type": "string", "description": "ALL or specific user UID." },
+        "title": { "type": "string", "description": "Headline." },
+        "body": { "type": "string", "description": "Message body." },
+        "category": { "type": "string", "enum": ["ROOM_ID", "TOURNAMENT", "WINNER", "WALLET", "PAYMENT"], "description": "Category." },
+        "createdBy": { "type": "string", "description": "Admin UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["targetScope", "title", "body", "category", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdminActivityLog": {
+      "title": "AdminActivityLog",
+      "description": "Immutable administrator audit log for sensitive actions.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "description": "Acting Admin UID." },
+        "adminEmail": { "type": "string", "description": "Acting Admin email." },
+        "actionType": { "type": "string", "description": "Action type (e.g., VERIFY_PAYMENT, CREATE_TOURNAMENT, AUTHORIZE_ADMIN)." },
+        "targetEntity": { "type": "string", "description": "Affected document path." },
+        "summary": { "type": "string", "description": "Audit summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["adminId", "adminEmail", "actionType", "targetEntity", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Isolated player profiles."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminAccount" },
+      "description": "Trusted administrator role records writable only by Super Admin."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Esports tournaments."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/EsportsGame" },
+      "description": "Supported esports games."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/EsportsTeam" },
+      "description": "Player squads and teams."
+    },
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/TournamentRegistration" },
+      "description": "Tournament registrations linked to payment orders."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "bKash, Nagad, and Rocket payment orders and verification states."
+    },
+    "/paymentProviders/{providerId}": {
+      "schema": { "$ref": "#/entities/PaymentProviderConfig" },
+      "description": "Gateway provider configuration status."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerWallet" },
+      "description": "Player wallet balances and lifetime totals."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Immutable financial transaction ledger."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Player prize withdrawal requests."
+    },
+    "/prizes/{prizeId}": {
+      "schema": { "$ref": "#/entities/PrizeDistribution" },
+      "description": "Verified tournament prize distributions."
+    },
+    "/gameRooms/{tournamentId}": {
+      "schema": { "$ref": "#/entities/GameRoom" },
+      "description": "Protected Game Room ID and Password isolated to approved participants."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/TournamentMatch" },
+      "description": "Scheduled tournament match rounds."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/MatchResultRecord" },
+      "description": "Match result records."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Global player and team leaderboard."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/EsportsNotification" },
+      "description": "Platform notifications and room alerts."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminActivityLog" },
+      "description": "Immutable administrator activity audit logs."
+    }
+  }
+}
